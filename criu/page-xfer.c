@@ -817,6 +817,9 @@ static int write_pagemap_loc(struct page_xfer *xfer, struct iovec *iov, u32 flag
 	pe.has_flags = true;
 	pe.flags = flags;
 	pe.has_nr_pages = true;
+	/* AgentENV's hot-page index reads field 2 in ordinary, uncompressed images. */
+	if (pe.nr_pages <= UINT32_MAX)
+		pe.compat_nr_pages = pe.nr_pages;
 
 	if (flags & PE_PRESENT) {
 		if (opts.auto_dedup && xfer->parent != NULL) {

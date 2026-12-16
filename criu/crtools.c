@@ -67,6 +67,7 @@ struct {
 	{ "service", CR_SERVICE },
 	{ "swrk", CR_SWRK },
 	{ "dedup", CR_DEDUP },
+	{ "merge-images", CR_MERGE_IMAGES },
 	{ "exec", CR_EXEC_DEPRECATED },
 	{ "show", CR_SHOW_DEPRECATED },
 };
@@ -327,6 +328,9 @@ int main(int argc, char *argv[], char *envp[])
 	case CR_SERVICE:
 		return cr_service(opts.daemon_mode);
 
+	case CR_MERGE_IMAGES:
+		return cr_merge_images() != 0;
+
 	case CR_DEDUP:
 		return cr_dedup() != 0;
 
@@ -358,6 +362,7 @@ usage:
 	       "  criu page-server\n"
 	       "  criu service [<options>]\n"
 	       "  criu dedup\n"
+	       "  criu merge-images -D DIR [--keep-root]\n"
 	       "  criu lazy-pages -D DIR [<options>]\n"
 	       "\n"
 	       "Commands:\n"
@@ -368,6 +373,7 @@ usage:
 	       "  page-server    launch page server\n"
 	       "  service        launch service\n"
 	       "  dedup          remove duplicates in memory dump\n"
+	       "  merge-images   flatten DIR/parent into DIR, optionally leaving root pages inherited\n"
 	       "  cpuinfo dump   writes cpu information into image file\n"
 	       "  cpuinfo check  validates cpu information read from image file\n");
 

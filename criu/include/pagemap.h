@@ -161,6 +161,7 @@ struct page_read {
 	/* Parent pagemap (if ->in_parent pagemap is met in image,
 	 * then go to this guy for page, see read_pagemap_page) */
 	struct page_read *parent;
+	bool missing_parent_pagemap; /* Parent directory exists but lacks this task or shmem. */
 
 	/* Current virtual address we are on */
 	unsigned long cvaddr;
@@ -210,6 +211,18 @@ extern int open_page_read(unsigned long id, struct page_read *, int pr_flags);
 extern int open_page_read_at(int dfd, unsigned long id, struct page_read *pr, int pr_flags);
 
 struct task_restore_args;
+
+/* Resolve the next part of a local run, stopping at each pagemap boundary. */
+struct page_read *page_read_source(struct page_read *pr, unsigned long va, unsigned long *nr);
+int page_read_queue_extent(struct page_read *pr, struct page_read *src, unsigned long nr, void *buf);
+void page_read_discard_async(struct page_read *pr);
+
+static inline struct page_read *page_read_root(struct page_read *pr)
+{
+	while (pr->parent)
+		pr = pr->parent;
+	return pr;
+}
 
 int pagemap_enqueue_iovec(struct page_read *pr, void *buf, unsigned long len, struct list_head *to);
 int pagemap_render_iovec(struct list_head *from, struct task_restore_args *ta);

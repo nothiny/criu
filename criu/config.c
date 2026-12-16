@@ -787,6 +787,7 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 		{ "decompress-threads", required_argument, 0, 1104 },
 		{ "plugin-option", required_argument, 0, 1105 },
 		{ "userns-base", required_argument, 0, 1113 },
+		{ "keep-root", no_argument, 0, 1120 },
 		{},
 	};
 
@@ -1188,6 +1189,9 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 			opts.userns_base = base;
 			break;
 		}
+		case 1120:
+			opts.merge_keep_root = true;
+			break;
 		case 'V':
 			pr_msg("Version: %s\n", CRIU_VERSION);
 			if (strcmp(CRIU_GITID, "0"))

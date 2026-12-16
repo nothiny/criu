@@ -1641,6 +1641,40 @@ static int read_pagemap_page(struct page_read *pr, unsigned long vaddr, unsigned
 	return 1;
 }
 
+/*
+ * Follow only the inherited prefix. Ancestor readers seek forward as in
+ * read_parent_page(), while the top reader stays at va until the caller
+ * chooses to read, map or skip the extent.
+ */
+struct page_read *page_read_source(struct page_read *pr, unsigned long va, unsigned long *nr)
+{
+	for (;;) {
+		PagemapEntry *pe = pr->pe;
+
+		if (!pe || pr->cvaddr != va || va < pe->vaddr || va >= pe->vaddr + pagemap_len(pe))
+			return NULL;
+		*nr = min_t(unsigned long, *nr, pe->nr_pages - (va - pe->vaddr) / PAGE_SIZE);
+		if (!pagemap_in_parent(pe)) {
+			if (!pagemap_present(pe) || pr->maybe_read_page != maybe_read_page_local_compressed)
+				return NULL;
+			return pr;
+		}
+		pr = pr->parent;
+		if (!pr || pr->seek_pagemap(pr, va) <= 0)
+			return NULL;
+	}
+}
+
+/* Use the resolved reader directly, including its native block decoder. */
+int page_read_queue_extent(struct page_read *pr, struct page_read *src, unsigned long nr, void *buf)
+{
+	if (src->read_pages(src, pr->cvaddr, nr, buf, PR_ASYNC) < 0)
+		return -1;
+	if (pr != src)
+		pr->skip_pages(pr, nr * PAGE_SIZE);
+	return 0;
+}
+
 static void free_pagemaps(struct page_read *pr)
 {
 	int i;
@@ -1688,7 +1722,7 @@ static void advance_piov(struct page_read_iov *piov, ssize_t len)
  * Called on error paths to satisfy BUG_ON(!list_empty(&pr->async)) in
  * close_page_read().
  */
-static void drain_async_queue(struct page_read *pr)
+void page_read_discard_async(struct page_read *pr)
 {
 	struct page_read_iov *piov, *n;
 
@@ -1700,7 +1734,7 @@ static void drain_async_queue(struct page_read *pr)
 		xfree(piov);
 	}
 	if (pr->parent)
-		drain_async_queue(pr->parent);
+		page_read_discard_async(pr->parent);
 }
 
 static bool page_read_chain_has_encoded_async(struct page_read *pr)
@@ -1828,8 +1862,8 @@ static int process_async_reads_ctx(struct page_read *pr,
 		}
 
 		if (ret == 0 && piov->end != piov->from) {
-			pr_err("Unexpected EOF reading pages: expected %ju more bytes at offset %ju\n",
-			       piov->end - piov->from, piov->from);
+			pr_err("Unexpected EOF reading pages: Can't read async pr bytes (0 / %ju read, %ju off, %d iovs)\n",
+			       piov->end - piov->from, piov->from, piov->nr);
 			goto err;
 		}
 
@@ -1881,7 +1915,7 @@ static int process_async_reads_ctx(struct page_read *pr,
 
 	return ret;
 err:
-	drain_async_queue(pr);
+	page_read_discard_async(pr);
 	return -1;
 }
 
@@ -1893,7 +1927,7 @@ static int process_async_reads(struct page_read *pr)
 
 	if (!owner) {
 		pr_err("Page reader has no encoded-read context owner\n");
-		drain_async_queue(pr);
+		page_read_discard_async(pr);
 		return -1;
 	}
 
@@ -1902,7 +1936,7 @@ static int process_async_reads(struct page_read *pr)
 		if (!owner->blk.encoded_ctx)
 			owner->blk.encoded_ctx = encoded_read_ctx_alloc();
 		if (!owner->blk.encoded_ctx) {
-			drain_async_queue(pr);
+			page_read_discard_async(pr);
 			return -1;
 		}
 		ctx = owner->blk.encoded_ctx;
@@ -1977,6 +2011,7 @@ static int try_open_parent(int dfd, unsigned long id, struct page_read *pr, int 
 	int pfd, ret;
 	struct page_read *parent = NULL;
 
+	pr->missing_parent_pagemap = false;
 	if (open_parent(dfd, &pfd))
 		goto err;
 	if (pfd < 0)
@@ -1993,6 +2028,7 @@ static int try_open_parent(int dfd, unsigned long id, struct page_read *pr, int 
 
 	if (!ret) {
 		xfree(parent);
+		pr->missing_parent_pagemap = true;
 		parent = NULL;
 	}
 

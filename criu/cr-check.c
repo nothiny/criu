@@ -1852,6 +1852,16 @@ static int check_network_lock_rpc_config(void)
 	return 0;
 }
 
+static int check_merge_images(void)
+{
+	return 0;
+}
+
+static int check_merge_images_keep_root(void)
+{
+	return 0;
+}
+
 static struct feature_list feature_list[] = {
 	{ "mnt_id", check_mnt_id },
 	{ "mem_dirty_track", check_mem_dirty_track },
@@ -1888,6 +1898,8 @@ static struct feature_list feature_list[] = {
 	{ "apparmor_stacking", check_apparmor_stacking },
 	{ "network_lock_nftables", check_network_lock_nftables },
 	{ "network_lock_rpc_config", check_network_lock_rpc_config },
+	{ "merge_images", check_merge_images },
+	{ "merge_images_keep_root", check_merge_images_keep_root },
 	{ "sockopt_buf_lock", check_sockopt_buf_lock },
 	{ "memfd_hugetlb", check_memfd_hugetlb },
 	{ "move_mount_set_group", check_move_mount_set_group },

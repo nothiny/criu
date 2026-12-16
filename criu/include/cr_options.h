@@ -136,6 +136,7 @@ enum criu_mode {
 	CR_SERVICE,
 	CR_SWRK,
 	CR_DEDUP,
+	CR_MERGE_IMAGES,
 	CR_CPUINFO_DUMP,
 	CR_CPUINFO_CHECK,
 	CR_EXEC_DEPRECATED,
@@ -180,6 +181,7 @@ struct cr_options {
 	int track_mem;
 	char *img_parent;
 	int auto_dedup;
+	bool merge_keep_root;
 	unsigned int cpu_cap;
 	int force_irmap;
 	char **exec_cmd;
