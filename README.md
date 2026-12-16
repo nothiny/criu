@@ -7,6 +7,8 @@
 
 ## CRIU -- A project to implement checkpoint/restore functionality for Linux
 
+See [AgentENV shared checkpoints](Documentation/under-the-hood/agentenv.md) for build instructions, runtime options and regression checks.
+
 CRIU (stands for Checkpoint and Restore in Userspace) is a utility to checkpoint/restore Linux tasks.
 
 Using this tool, you can freeze a running application (or part of it) and checkpoint

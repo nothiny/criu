@@ -15,6 +15,7 @@ This directory contains technical documentation detailing the internal implement
 
 ## Memory Management
 
+* [AgentENV shared checkpoints](agentenv.md) covers image-backed restore and incremental dumps.
 * [Memory Dumping and Restoring](memory-dumping-and-restoring.md): The primary algorithms for memory C/R.
 * [Memory Changes Tracking](memory-changes-tracking.md): Using dirty bits (soft-dirty) for iterative migration.
 * [Pagemap Cache](pagemap-cache.md): Optimizing access to `/proc/pid/pagemap`.
