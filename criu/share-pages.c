@@ -1,9 +1,8 @@
-#include <linux/magic.h>
 #include <sys/mman.h>
 #include <sys/statvfs.h>
-#include <sys/vfs.h>
 
 #include "cr_options.h"
+#include "fs-magic.h"
 #include "kerndat.h"
 #include "mman.h"
 #include "pstree.h"

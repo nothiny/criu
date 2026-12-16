@@ -1,14 +1,13 @@
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/magic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/random.h>
-#include <sys/vfs.h>
 #include <unistd.h>
 
 #include "compression.h"
 #include "cr_options.h"
+#include "fs-magic.h"
 #include "kerndat.h"
 #include "mem.h"
 #include "page-pipe.h"
