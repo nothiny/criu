@@ -31,9 +31,11 @@ MIB = 1024 * 1024
 
 def change(data, generation):
     if generation == 1:
-        data[2 * MIB:4 * MIB] = b"U" * (2 * MIB)
+        # The 4 MiB probe must be at least one 2 MiB THP from every g2 write.
+        # Soft-dirty can mark a whole huge page even after a one-byte change.
+        data[3 * MIB:5 * MIB] = b"U" * (2 * MIB)
     elif generation == 2:
-        data[5 * MIB:6 * MIB] = b"C" * MIB
+        data[6 * MIB:7 * MIB] = b"C" * MIB
         data[MIB:MIB + 100 * PAGE:PAGE] = b"S" * 100
 
 
@@ -216,7 +218,7 @@ def verify(layer, generation, base, upper=None):
         assert backing(pid, xaddr) == (0 if noexec else inode(base))
         assert backing(pid, addr + PAGE) == inode(base)
         if upper:
-            assert backing(pid, addr + 3 * MIB) == inode(upper)
+            assert backing(pid, addr + 4 * MIB) == inode(upper)
         os.kill(pid, signal.SIGUSR1)
         wait_file(f"passed{generation}")
         Path(f"passed{generation}").unlink()
