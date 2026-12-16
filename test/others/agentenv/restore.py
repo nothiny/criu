@@ -65,14 +65,22 @@ def worker():
     executable = mmap.mmap(-1, MIB, flags=mmap.MAP_PRIVATE, prot=prot)
     executable[:] = b"X" * MIB
     xaddr = ctypes.addressof(ctypes.c_char.from_buffer(executable))
+    # One gap is zero from birth. Discard a different, populated range in g1.
+    sparse = mmap.mmap(-1, 256 * PAGE, flags=mmap.MAP_PRIVATE)
+    sparse.madvise(mmap.MADV_NOHUGEPAGE)
+    sparse[:80 * PAGE] = b"A" * (80 * PAGE)
+    sparse[84 * PAGE:] = b"B" * (172 * PAGE)
+    saddr = ctypes.addressof(ctypes.c_char.from_buffer(sparse))
     generation = 0
     while True:
-        Path("pending").write_text(f"{addr} {xaddr}")
+        Path("pending").write_text(f"{addr} {xaddr} {saddr}")
         os.rename("pending", f"ready{generation}")
         if signal.sigwait(signals) == signal.SIGUSR1:
             break
         generation += 1
         change(data, generation)
+        if generation == 1:
+            sparse.madvise(mmap.MADV_DONTNEED, 160 * PAGE, 4 * PAGE)
 
     try:
         os.getpriority(os.PRIO_PROCESS, 0)
@@ -82,6 +90,11 @@ def worker():
         raise AssertionError("application filter lost")
 
     assert executable[:] == b"X" * MIB
+    assert sparse[:80 * PAGE] == b"A" * (80 * PAGE)
+    assert sparse[80 * PAGE:84 * PAGE] == bytes(4 * PAGE)
+    assert sparse[84 * PAGE:160 * PAGE] == b"B" * (76 * PAGE)
+    assert sparse[160 * PAGE:164 * PAGE] == (b"\0" if generation else b"B") * (4 * PAGE)
+    assert sparse[164 * PAGE:] == b"B" * (92 * PAGE)
 
     # Discarding dirty COW pages would silently expose the checkpoint bytes.
     data[PAGE] = ord("Q")
@@ -137,6 +150,8 @@ def dump(script):
                     os.kill(pid, signal.SIGUSR2)
                     wait_file(f"ready{i}")
                 args = ["--prev-images-dir", f"../g{i - 1}"] if i else []
+                if i == 1 and not LEGACY:
+                    args.append("--share-fill-holes-parent")
                 if i < 2:
                     args.append("--leave-running")
                 elif not LEGACY:
@@ -174,17 +189,17 @@ def restore(layer, *args, criu=CRIU):
     return pid
 
 
-def upgrade():
-    # Re-checkpoint a running task with its application's filter and a CRIU guard.
-    pid = restore("g0", "--share-stamp", str(Path("stamp").resolve()), criu=LEGACY or CRIU)
+def redump(source, target, generation, criu=CRIU):
+    # Use g0 for both dumps. Soft-dirty tracking from g1 is invalid against g0.
+    pid = restore(source, "--share-stamp", str(Path("stamp").resolve()), criu=criu)
     try:
-        Path("live").mkdir()
-        dump_task(pid, "live", "--prev-images-dir", "../g0")
+        Path(target).mkdir()
+        dump_task(pid, target, "--prev-images-dir", "../g0")
     except BaseException:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
         raise
-    verify("live", 0, "g0")
+    verify(target, generation, "g0", target if generation else None)
 
 
 def verify(layer, generation, base, upper=None):
@@ -194,7 +209,9 @@ def verify(layer, generation, base, upper=None):
         status = Path(f"/proc/{pid}/status").read_text().splitlines()
         count = next(int(s.split()[1]) for s in status if s.startswith("Seccomp_filters:"))
         assert count == 2, (layer, count)
-        addr, xaddr = map(int, Path("ready0").read_text().split())
+        addr, xaddr, saddr = map(int, Path("ready0").read_text().split())
+        if layer == "g0" or (layer == "g1" and not LEGACY):
+            assert backing(pid, saddr + 82 * PAGE) == inode(base)
         noexec = os.statvfs(layer).f_flag & os.ST_NOEXEC
         assert backing(pid, xaddr) == (0 if noexec else inode(base))
         assert backing(pid, addr + PAGE) == inode(base)
@@ -206,7 +223,7 @@ def verify(layer, generation, base, upper=None):
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGKILL)
-    print(f"PASS  {layer} backing, data, filter count, discard and growth", flush=True)
+    print(f"PASS  {layer} backing, bytes, sparse gaps, filters, discard and growth", flush=True)
 
 
 def check():
@@ -217,7 +234,8 @@ def check():
         verify("g0", 0, "g0")
         verify("g1", 1, "g0", "g1")
         verify("g2", 2, "g0", "g1")
-        upgrade()
+        redump("g0", "live", 0, criu=LEGACY or CRIU)
+        redump("g1", "different-parent", 1)
         for name in ("full", "keep"):
             Path(name).mkdir()
             parent = Path(name, "parent")
