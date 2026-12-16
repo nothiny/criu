@@ -243,6 +243,9 @@ int cr_merge_images(void)
 			goto out;
 		}
 	}
+	/* Closing a buffered pagemap can report a delayed write error. */
+	if (bfd_flush_images())
+		goto out;
 	if (unlinkat(dfd, CR_PARENT_LINK, 0)) {
 		pr_perror("merge-images: remove the parent link");
 		goto out;

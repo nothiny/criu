@@ -51,11 +51,20 @@ def merge(work, top, keep, case):
         env["CRIU_FAULT"] = "131"  # FI_PARTIAL_PAGES
     if case == "dedup":
         cmd.append("--auto-dedup")
-    result = subprocess.run(cmd, env=env, capture_output=True, timeout=10)
-    if case in ("dedup", "truncated"):
+    if case == "occupied":
+        (out / "pagemap-1.img").write_bytes(b"existing")
+    result = subprocess.run(cmd, env=env, capture_output=True, timeout=10, check=False)
+    failures = {
+        "dedup": b"--auto-dedup would modify",
+        "truncated": b"Can't read async pr bytes (0 /",
+        "root-short": b"Incomplete pages-1.img",
+        "occupied": b"File exists",
+    }
+    if case in failures:
         assert result.returncode == 1 and parent.is_symlink() and parent.samefile(top), result.stderr[-512:]
-        expected = b"--auto-dedup would modify" if case == "dedup" else b"Can't read async pr bytes (0 /"
-        assert expected in result.stderr, result.stderr[-512:]
+        assert failures[case] in result.stderr, result.stderr[-512:]
+        if case == "occupied":
+            assert (out / "pagemap-1.img").read_bytes() == b"existing"
         return
     assert result.returncode == 0 and not parent.is_symlink(), result.stderr[-512:]
     if case == "partial":
@@ -72,7 +81,7 @@ def check(work):
         layer = work / str(generation)
         layer.mkdir()
         if generation:
-            (layer / "parent").symlink_to(top)
+            (layer / "parent").symlink_to(work / str(generation - 1))
         for i in changed:
             latest[i] = struct.pack("<II", generation + 1, i) * (PAGE // 8)
         originals[layer / "pagemap-1.img"] = pagemap(changed, split=generation < len(changes) - 1)
@@ -93,6 +102,14 @@ def check(work):
         for path, data in originals.items():
             assert path.read_bytes() == data, path
         print(f"PASS  keep-root={keep} rejects auto-dedup without modifying inputs")
+
+    merge(work, top, False, "occupied")
+    print("PASS  existing output survives a refused merge")
+    root_pages = work / "0" / "pages-1.img"
+    os.truncate(root_pages, PAGE)
+    merge(work, top, True, "root-short")
+    root_pages.write_bytes(originals[root_pages])
+    print("PASS  keep-root checks the length of inherited payloads")
 
     # The middle layer introduces a new task and a shared memory segment.
     # Neither can inherit from the chain root, even with --keep-root.

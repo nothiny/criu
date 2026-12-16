@@ -2526,12 +2526,17 @@ static int init_pagemaps(struct page_read *pr)
 			goto free_pagemaps;
 	}
 
-	/* mmap can succeed beyond EOF. Fail before any task can touch a short image. */
-	if (opts.share_pages && pages_offset && !pr->streamed) {
+	/*
+	 * mmap and --keep-root can both bypass reads of truncated payloads.
+	 * Check the size before resuming a task or publishing a retained root.
+	 */
+	if (pages_offset && !pr->streamed &&
+	    (opts.share_pages || (opts.mode == CR_MERGE_IMAGES && opts.merge_keep_root && !pr->parent &&
+				  !pr->missing_parent_pagemap))) {
 		struct stat st;
 
 		if (fstat(img_raw_fd(pr->pi), &st) || st.st_size < pages_offset) {
-			pr_err("share-pages: incomplete pages-%u.img (need %jd bytes)\n",
+			pr_err("Incomplete pages-%u.img (need %jd bytes)\n",
 			       pr->pages_img_id, (intmax_t)pages_offset);
 			goto free_pagemaps;
 		}
