@@ -176,7 +176,7 @@ int share_restore_pages(struct pstree_item *t, struct vma_area *vma, struct page
 		struct page_read *src;
 		bool base, raw, upper, punch;
 
-		if (opts.share_root_map && s->root != pr && (!s->lazy || opts.share_lazy_root_map)) {
+		if (s->root == pr || (opts.share_root_map && (!s->lazy || opts.share_lazy_root_map))) {
 			if (va >= s->scan_to && map_base(vma, pr, va, p, s))
 				return -1;
 			if (va < s->scan_to)

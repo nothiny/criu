@@ -3,10 +3,32 @@
 
 #include "pagemap.h"
 
+#include <sys/stat.h>
+
 struct pstree_item;
 struct task_restore_args;
 struct vma_area;
 struct vm_area_list;
+struct proc_pid_stat;
+struct page_pipe;
+struct sock_filter;
+
+struct share_dump {
+	struct page_read *parent;
+	struct stat last_st;
+	int last_fd;
+};
+
+int share_dump_open(struct share_dump *d, struct pstree_item *item);
+void share_dump_close(struct share_dump *d);
+bool share_parent_has(struct share_dump *d, unsigned long va);
+int generate_share_iovs(struct share_dump *d, int fd, struct vma_area *vma, struct page_pipe *pp, u64 *va,
+			bool trusted);
+int share_stamp_load(void);
+int share_stamp_dumped(void);
+int share_stamp_restored(void);
+bool share_task_trusted(struct pstree_item *item, struct proc_pid_stat *stat);
+bool share_is_guard(const struct sock_filter *f, unsigned int len);
 
 struct share_state {
 	struct page_read *root;

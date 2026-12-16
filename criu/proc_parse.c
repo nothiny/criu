@@ -597,9 +597,45 @@ static inline int handle_vvar_vma(struct vma_area *vma)
 	return 0;
 }
 
+/*
+ * Image mappings belong to the host, which need not be visible in the
+ * restored mount namespace. Preserve their identity for the dump scanner.
+ */
+static bool share_image_vma(struct vma_area *vma, const char *path, struct vma_file_info *vfi)
+{
+	const char *root = opts.share_images_root, *name;
+	size_t n;
+
+	if (!root || !(vma->e->flags & MAP_PRIVATE) || !vfi->ino || path[0] != '/')
+		return false;
+	n = strlen(root);
+	if (strncmp(path, root, n) || (n > 1 && path[n] != '/'))
+		return false;
+	name = strrchr(path, '/') + 1;
+	if (strncmp(name, "pages-", 6))
+		return false;
+	name += 6;
+	n = strspn(name, "0123456789");
+	if (!n || (strcmp(name + n, ".img") && strcmp(name + n, ".img (deleted)")))
+		return false;
+
+	vma->share_pgoff = vma->e->pgoff;
+	vma->share_dev = makedev(vfi->dev_maj, vfi->dev_min);
+	vma->share_ino = vfi->ino;
+	vma->e->pgoff = 0;
+	vma->e->status = VMA_AREA_REGULAR | VMA_ANON_PRIVATE;
+	vma->e->flags |= MAP_ANONYMOUS;
+	pr_info("share-pages: dumping %" PRIx64 "-%" PRIx64 " (%s at %" PRIx64 ") as anonymous memory\n",
+		vma->e->start, vma->e->end, path, vma->share_pgoff);
+	return true;
+}
+
 static int handle_vma(pid_t pid, struct vma_area *vma_area, const char *file_path, DIR *map_files_dir,
 		      struct vma_file_info *vfi, struct vma_file_info *prev_vfi, int *vm_file_fd)
 {
+	if (share_image_vma(vma_area, file_path, vfi))
+		return 0;
+
 	if (vma_get_mapfile(file_path, vma_area, map_files_dir, vfi, prev_vfi, vm_file_fd))
 		goto err_bogus_mapfile;
 
@@ -792,7 +828,7 @@ static int vma_list_add(struct vma_area *vma_area, struct vm_area_list *vma_area
 	}
 
 	*prev_vfi = *vfi;
-	prev_vfi->vma = vma_area;
+	prev_vfi->vma = vma_area->share_ino ? NULL : vma_area;
 
 	return 0;
 }

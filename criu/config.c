@@ -797,6 +797,8 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 		BOOL_OPT("share-lazy-root-map", &opts.share_lazy_root_map),
 		BOOL_OPT("share-upper-map", &opts.share_upper_map),
 		BOOL_OPT("share-madv-random", &opts.share_madv_random),
+		{ "share-images-root", required_argument, 0, 1110 },
+		{ "share-stamp", required_argument, 0, 1112 },
 		{ "share-pages-min-vma", required_argument, 0, 1111 },
 		{ "share-upper-map-min-pages", required_argument, 0, 1131 },
 		{},
@@ -1192,6 +1194,12 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 			if (parse_image_io_mode(&opts, optarg))
 				return 2;
 			break;
+		case 1110:
+			SET_CHAR_OPTS(share_images_root, optarg);
+			break;
+		case 1112:
+			SET_CHAR_OPTS(share_stamp, optarg);
+			break;
 		case 1111:
 			if (parse_decimal(optarg, ULONG_MAX / PAGE_SIZE, &opts.share_pages_min_vma))
 				goto bad_arg;
@@ -1382,9 +1390,22 @@ int check_options(void)
 		}
 	}
 
-	if (opts.share_pages && (opts.auto_dedup || opts.stream || opts.use_page_server ||
-				 opts.lazy_pages || opts.image_io_mode == IMAGE_IO_DIRECT)) {
-		pr_err("--share-pages requires immutable local images and buffered I/O\n");
+	if (opts.share_images_root && (opts.mode == CR_DUMP || opts.mode == CR_PRE_DUMP)) {
+		char *root = realpath(opts.share_images_root, NULL);
+
+		if (!root) {
+			pr_perror("Can't resolve --share-images-root %s", opts.share_images_root);
+			return 1;
+		}
+		xfree(opts.share_images_root);
+		opts.share_images_root = root;
+	}
+	if (opts.share_stamp && opts.mode == CR_DUMP && kdat.has_dirty_track)
+		opts.track_mem = true;
+	if ((opts.share_pages || opts.share_images_root) &&
+	    (opts.auto_dedup || opts.stream || opts.use_page_server || opts.lazy_pages ||
+	     opts.image_io_mode == IMAGE_IO_DIRECT)) {
+		pr_err("Shared pages require immutable local images and buffered I/O\n");
 		return 1;
 	}
 #ifndef CONFIG_X86_64

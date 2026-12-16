@@ -64,6 +64,10 @@ struct dmp_info {
 	struct parasite_thread_ctl **thread_ctls;
 	uint64_t *thread_sp;
 
+	/* Identity of this host PID in the stamped parent, if any. */
+	pid_t share_vpid;
+	unsigned long long share_start;
+
 	/*
 	 * Although we don't support dumping different struct creds in general,
 	 * we do for threads. Let's keep track of their profiles here; a NULL

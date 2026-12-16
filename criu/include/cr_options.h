@@ -192,6 +192,9 @@ struct cr_options {
 	int share_madv_random;
 	unsigned long share_pages_min_vma;
 	unsigned long share_upper_map_min;
+	char *share_images_root;
+	char *share_stamp;
+
 	unsigned int cpu_cap;
 	int force_irmap;
 	char **exec_cmd;

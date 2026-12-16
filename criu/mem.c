@@ -224,7 +224,7 @@ static bool is_stack(struct pstree_item *item, unsigned long vaddr)
  */
 
 static int generate_iovs(struct pstree_item *item, struct vma_area *vma, struct page_pipe *pp, pmc_t *pmc, u64 *pvaddr,
-			 bool has_parent)
+			 bool has_parent, struct share_dump *share)
 {
 	unsigned long nr_scanned;
 	unsigned long pages[3] = {};
@@ -286,7 +286,7 @@ static int generate_iovs(struct pstree_item *item, struct vma_area *vma, struct 
 		 * ensures PIE never has to decode LZ4.
 		 */
 		if (has_parent && !self_contained &&
-		    page_in_parent(page_info.softdirty)) {
+		    page_in_parent(page_info.softdirty) && (!opts.share_images_root || share_parent_has(share, vaddr))) {
 			ret = page_pipe_add_hole(pp, vaddr, PP_HOLE_PARENT);
 			st = 0;
 		} else {
@@ -444,7 +444,8 @@ static int detect_pid_reuse(struct pstree_item *item, struct proc_pid_stat *pps,
 
 static int generate_vma_iovs(struct pstree_item *item, struct vma_area *vma, struct page_pipe *pp,
 			     struct page_xfer *xfer, struct parasite_dump_pages_args *args, struct parasite_ctl *ctl,
-			     pmc_t *pmc, bool has_parent, bool pre_dump, int parent_predump_mode)
+			     pmc_t *pmc, bool has_parent, bool pre_dump, int parent_predump_mode,
+			     struct share_dump *share)
 {
 	u64 vaddr;
 	int ret;
@@ -530,14 +531,17 @@ static int generate_vma_iovs(struct pstree_item *item, struct vma_area *vma, str
 		has_parent = false;
 	}
 
-	if (pmc_get_map(pmc, vma))
+	if (!vma->share_ino && pmc_get_map(pmc, vma))
 		return -1;
 
 	if (vma_area_is(vma, VMA_ANON_SHARED))
 		return add_shmem_area(item->pid->real, vma->e, pmc);
 	vaddr = vma->e->start;
 again:
-	ret = generate_iovs(item, vma, pp, pmc, &vaddr, has_parent);
+	if (vma->share_ino)
+		ret = generate_share_iovs(share, pmc->fd, vma, pp, &vaddr, has_parent);
+	else
+		ret = generate_iovs(item, vma, pp, pmc, &vaddr, has_parent, share);
 	if (ret == -EAGAIN) {
 		BUG_ON(!(pp->flags & PP_CHUNK_MODE));
 
@@ -558,6 +562,7 @@ static int __parasite_dump_pages_seized(struct pstree_item *item, struct parasit
 					struct parasite_ctl *ctl)
 {
 	pmc_t pmc = PMC_INIT;
+	struct share_dump share = { .last_fd = -1 };
 	struct page_pipe *pp;
 	struct vma_area *vma_area;
 	struct page_xfer xfer = { .parent = NULL };
@@ -615,7 +620,11 @@ static int __parasite_dump_pages_seized(struct pstree_item *item, struct parasit
 			xfer.parent = NULL + 1;
 	}
 
-	if (xfer.parent) {
+	if (xfer.parent && opts.share_images_root) {
+		ret = share_dump_open(&share, item);
+		if (ret)
+			goto out_xfer;
+	} else if (xfer.parent) {
 		possible_pid_reuse = detect_pid_reuse(item, mdc->stat, mdc->parent_ie);
 		if (possible_pid_reuse == -1)
 			goto out_xfer;
@@ -625,7 +634,13 @@ static int __parasite_dump_pages_seized(struct pstree_item *item, struct parasit
 	 * Step 1 -- generate the pagemap
 	 */
 	args->off = 0;
-	has_parent = !!xfer.parent && !possible_pid_reuse;
+	if (opts.share_images_root) {
+		has_parent = share.parent && share_task_trusted(item, mdc->stat);
+		pr_info("share-pages: pid %d %s soft-dirty against the parent\n", item->pid->real,
+			has_parent ? "trusts" : "does not trust");
+	} else {
+		has_parent = !!xfer.parent && !possible_pid_reuse;
+	}
 	if (mdc->parent_ie)
 		parent_predump_mode = mdc->parent_ie->pre_dump_mode;
 
@@ -634,7 +649,7 @@ static int __parasite_dump_pages_seized(struct pstree_item *item, struct parasit
 			continue;
 
 		ret = generate_vma_iovs(item, vma_area, pp, &xfer, args, ctl, &pmc, has_parent, mdc->pre_dump,
-					parent_predump_mode);
+					parent_predump_mode, &share);
 		if (ret < 0)
 			goto out_xfer;
 	}
@@ -669,6 +684,7 @@ static int __parasite_dump_pages_seized(struct pstree_item *item, struct parasit
 		goto out_xfer;
 	exit_code = 0;
 out_xfer:
+	share_dump_close(&share);
 	if (!mdc->pre_dump)
 		xfer.close(&xfer);
 out_pp:
@@ -1789,6 +1805,7 @@ int prepare_vmas(struct pstree_item *t, struct task_restore_args *ta)
 	if (run != ri->nr_share_runs || share_prepare_guard(t, ta))
 		return -1;
 	xfree(ri->share_runs);
+	ri->share_runs = NULL;
 	ri->nr_share_runs = 0;
 	return prepare_vma_ios(t, ta);
 }

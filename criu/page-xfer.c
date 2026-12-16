@@ -904,10 +904,15 @@ static int open_page_local_xfer(struct page_xfer *xfer, int fd_type, unsigned lo
 
 		ret = open_page_read_at(pfd, img_id, xfer->parent, pr_flags);
 		if (ret <= 0) {
-			pr_perror("No parent image found, though parent directory is set");
+			if (!ret)
+				pr_debug("No parent image for new item %lu\n", img_id);
+			else
+				pr_err("Cannot load parent image for item %lu\n", img_id);
 			xfree(xfer->parent);
 			xfer->parent = NULL;
 			close(pfd);
+			if (ret < 0)
+				goto err_pi;
 			goto out;
 		}
 		close(pfd);

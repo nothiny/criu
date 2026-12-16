@@ -67,6 +67,7 @@
 #include "kerndat.h"
 #include "stats.h"
 #include "mem.h"
+#include "share-pages.h"
 #include "page-pipe.h"
 #include "posix-timer.h"
 #include "vdso.h"
@@ -1852,6 +1853,9 @@ int cr_pre_dump_tasks(pid_t pid)
 	if (get_parent_inventory(&parent_ie))
 		goto err;
 
+	if (share_stamp_load())
+		goto err;
+
 	for_each_pstree_item(item)
 		if (pre_dump_one_task(item, parent_ie))
 			goto err;
@@ -1985,6 +1989,10 @@ static int cr_dump_finish(int ret)
 
 	cr_plugin_fini(CR_PLUGIN_STAGE__DUMP, ret ?: post_dump_ret);
 
+	/* Update the stamp while all tasks are still stopped. */
+	if (!ret && !post_dump_ret && opts.final_state == TASK_ALIVE && share_stamp_dumped())
+		pr_warn("share-pages: no stamp, next dump will copy changed mappings in full\n");
+
 	pstree_switch_state(root_item, (ret || post_dump_ret) ? TASK_ALIVE : opts.final_state);
 	timing_stop(TIME_FROZEN);
 	free_pstree(root_item);
@@ -2117,6 +2125,9 @@ int cr_dump_tasks(pid_t pid)
 		goto err;
 
 	if (collect_and_suspend_lsm() < 0)
+		goto err;
+
+	if (share_stamp_load())
 		goto err;
 
 	for_each_pstree_item(item) {

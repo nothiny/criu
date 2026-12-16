@@ -12,6 +12,8 @@
 #include "proc_parse.h"
 #include "restorer.h"
 #include "seccomp.h"
+#include "cr_options.h"
+#include "share-pages.h"
 #include "servicefd.h"
 #include "util.h"
 #include "rst-malloc.h"
@@ -134,6 +136,7 @@ static int collect_filter(struct seccomp_entry *entry)
 	seccomp_metadata_t meta_buf, *meta = &meta_buf;
 	struct seccomp_filter_chain *chain, *prev;
 	struct sock_filter buf[BPF_MAXINSNS];
+	bool had_guard = false;
 	size_t i;
 	int len;
 
@@ -166,6 +169,11 @@ static int collect_filter(struct seccomp_entry *entry)
 			}
 		}
 
+		if (opts.share_images_root && share_is_guard(buf, len)) {
+			had_guard = true;
+			continue;
+		}
+
 		chain = xzalloc(sizeof(*chain));
 		if (!chain)
 			return -1;
@@ -190,6 +198,9 @@ static int collect_filter(struct seccomp_entry *entry)
 		prev = entry->chain, entry->chain = chain, chain->prev = prev;
 		entry->nr_chains++;
 	}
+
+	if (had_guard && !entry->nr_chains)
+		entry->mode = SECCOMP_MODE_DISABLED;
 
 	return 0;
 }

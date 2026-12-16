@@ -417,6 +417,8 @@ usage:
 	       "                        based on MOVE_MOUNT_SET_GROUP kernel feature\n"
 	       "  --network-lock METHOD network locking/unlocking method; argument\n"
 	       "                        can be 'nftables' or 'iptables' (default).\n"
+	       "  --share-images-root DIR  re-dump private page images below DIR as anonymous memory\n"
+	       "  --share-stamp FILE    track the checkpoint and tasks for incremental dumps\n"
 	       "  --share-pages         map long runs of private anonymous memory from immutable images\n"
 	       "  --share-pages-guard   refuse discard and remap of image-backed ranges (x86-64)\n"
 	       "  --share-pages-min-vma N  only share VMAs of at least N pages\n"

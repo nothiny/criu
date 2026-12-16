@@ -48,6 +48,11 @@ struct vma_area {
 			bool file_borrowed;
 			struct stat *vmst;
 			int mnt_id;
+
+			/* Original private page image, before conversion to anonymous memory. */
+			u64 share_pgoff;
+			dev_t share_dev;
+			unsigned long share_ino;
 		};
 
 		struct /* for restore */ {

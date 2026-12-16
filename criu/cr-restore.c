@@ -59,6 +59,7 @@
 #include "asyncd.h"
 #include "compression.h"
 #include "mem.h"
+#include "share-pages.h"
 #include "mount.h"
 #include "fsnotify.h"
 #include "pstree.h"
@@ -2329,6 +2330,9 @@ skip_ns_bouncing:
 	 * mapped memory) could be done sanely once the pie code hands
 	 * over the control to master process.
 	 */
+	if (share_stamp_restored())
+		pr_warn("share-pages: failed to establish dirty tracking for the restored tasks\n");
+
 	pr_info("Run late stage hook from criu master for external devices\n");
 	for_each_pstree_item(item) {
 		if (!task_alive(item))

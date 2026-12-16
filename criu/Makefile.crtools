@@ -68,6 +68,7 @@ obj-y			+= seccomp.o
 obj-y			+= seize.o
 obj-y			+= share-pages.o
 obj-y			+= share-guard.o
+obj-y			+= share-dump.o
 obj-y			+= shmem.o
 obj-y			+= sigframe.o
 obj-y			+= signalfd.o
