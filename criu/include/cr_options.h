@@ -182,6 +182,16 @@ struct cr_options {
 	char *img_parent;
 	int auto_dedup;
 	bool merge_keep_root;
+
+	/* AgentENV private page-image mappings, all opt-in. */
+	int share_pages;
+	int share_pages_guard;
+	int share_root_map;
+	int share_lazy_root_map;
+	int share_upper_map;
+	int share_madv_random;
+	unsigned long share_pages_min_vma;
+	unsigned long share_upper_map_min;
 	unsigned int cpu_cap;
 	int force_irmap;
 	char **exec_cmd;

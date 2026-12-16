@@ -2781,6 +2781,15 @@ __visible long __export_restore_task(struct task_restore_args *args)
 	if (ret)
 		goto core_restore_end;
 
+	/* All threads are stopped at this barrier before restoring their own filters. */
+	if (args->share_guard.len) {
+		ret = sys_seccomp(SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, (void *)&args->share_guard);
+		if (ret) {
+			pr_err("Can't install shared-page guard: %ld\n", ret);
+			goto core_restore_end;
+		}
+	}
+
 	restore_finish_stage(task_entries_local, CR_STATE_RESTORE_SIGCHLD);
 
 	rst_tcp_socks_all(args);

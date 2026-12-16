@@ -42,6 +42,10 @@ struct rst_arch_info {
 };
 #endif
 
+struct share_run {
+	unsigned long start, end;
+};
+
 struct rst_info {
 	struct list_head fds;
 
@@ -57,6 +61,9 @@ struct rst_info {
 	struct vm_area_list vmas;
 	MmEntry *mm;
 	struct list_head vma_io;
+	/* Final image-backed intervals in ascending virtual address order. */
+	struct share_run *share_runs;
+	unsigned int nr_share_runs;
 	unsigned int pages_img_id;
 
 	u32 cg_set;

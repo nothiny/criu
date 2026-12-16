@@ -437,6 +437,9 @@ int init_opts(void)
 	opts.image_io_mode = IMAGE_IO_DEFAULT;
 	opts.network_lock_method = NETWORK_LOCK_DEFAULT;
 	opts.userns_base = UINT32_MAX;
+	opts.share_root_map = true;
+	opts.share_lazy_root_map = true;
+	opts.share_upper_map_min = 64;
 	opts.ghost_fiemap = FIEMAP_DEFAULT;
 	opts.decompress_threads = 1;
 
@@ -788,6 +791,14 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 		{ "plugin-option", required_argument, 0, 1105 },
 		{ "userns-base", required_argument, 0, 1113 },
 		{ "keep-root", no_argument, 0, 1120 },
+		BOOL_OPT("share-pages", &opts.share_pages),
+		BOOL_OPT("share-pages-guard", &opts.share_pages_guard),
+		BOOL_OPT("share-root-map", &opts.share_root_map),
+		BOOL_OPT("share-lazy-root-map", &opts.share_lazy_root_map),
+		BOOL_OPT("share-upper-map", &opts.share_upper_map),
+		BOOL_OPT("share-madv-random", &opts.share_madv_random),
+		{ "share-pages-min-vma", required_argument, 0, 1111 },
+		{ "share-upper-map-min-pages", required_argument, 0, 1131 },
 		{},
 	};
 
@@ -1181,6 +1192,15 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 			if (parse_image_io_mode(&opts, optarg))
 				return 2;
 			break;
+		case 1111:
+			if (parse_decimal(optarg, ULONG_MAX / PAGE_SIZE, &opts.share_pages_min_vma))
+				goto bad_arg;
+			break;
+		case 1131:
+			if (parse_decimal(optarg, ULONG_MAX / PAGE_SIZE, &opts.share_upper_map_min) ||
+			    !opts.share_upper_map_min)
+				goto bad_arg;
+			break;
 		case 1113: {
 			unsigned long base;
 
@@ -1361,6 +1381,18 @@ int check_options(void)
 			opts.mntns_compat_mode = true;
 		}
 	}
+
+	if (opts.share_pages && (opts.auto_dedup || opts.stream || opts.use_page_server ||
+				 opts.lazy_pages || opts.image_io_mode == IMAGE_IO_DIRECT)) {
+		pr_err("--share-pages requires immutable local images and buffered I/O\n");
+		return 1;
+	}
+#ifndef CONFIG_X86_64
+	if (opts.share_pages && opts.share_pages_guard) {
+		pr_err("--share-pages-guard requires x86-64\n");
+		return 1;
+	}
+#endif
 
 	if (opts.track_mem && !kdat.has_dirty_track) {
 		pr_err("Tracking memory is not available. Consider omitting --track-mem option.\n");

@@ -3451,6 +3451,8 @@ static int sigreturn_restore(pid_t pid, struct task_restore_args *task_args, uns
 	RST_MEM_FIXUP_PPTR(task_args->helpers);
 	RST_MEM_FIXUP_PPTR(task_args->zombies);
 	RST_MEM_FIXUP_PPTR(task_args->vma_ios);
+	if (task_args->share_guard.len)
+		RST_MEM_FIXUP_PPTR(task_args->share_guard.filter);
 	{
 		struct restore_vma_io *rio = task_args->vma_ios;
 		unsigned int n;
@@ -3466,6 +3468,10 @@ static int sigreturn_restore(pid_t pid, struct task_restore_args *task_args, uns
 	RST_MEM_FIXUP_PPTR(task_args->inotify_fds);
 
 	task_args->compatible_mode = core_is_compat(core);
+	if (task_args->compatible_mode && task_args->share_guard.len) {
+		pr_err("The shared-page guard requires a native x86-64 task\n");
+		goto err;
+	}
 	/*
 	 * Arguments for task restoration.
 	 */

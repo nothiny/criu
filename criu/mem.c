@@ -30,6 +30,7 @@
 #include "sk-packet.h"
 #include "files-reg.h"
 #include "pagemap.h"
+#include "share-pages.h"
 #include "pagemap-cache.h"
 #include "fault-injection.h"
 #include "prctl.h"
@@ -1202,7 +1203,8 @@ static int premap_priv_vmas(struct pstree_item *t, struct vm_area_list *vmas, vo
 			continue;
 		}
 
-		if (vma->pvma == NULL && pr->pieok && !needs_premap && !vma_force_premap(vma, &vmas->h)) {
+		if (vma->pvma == NULL && pr->pieok && !needs_premap && !can_share_vma(t, vma) &&
+		    !vma_force_premap(vma, &vmas->h)) {
 			/*
 			 * VMA in question is not shared with anyone. We'll
 			 * restore it with its contents in restorer.
@@ -1250,6 +1252,11 @@ static int restore_priv_vma_content(struct pstree_item *t, struct page_read *pr)
 	unsigned long va;
 	void *buf = NULL;
 	bool page_read_closed = false;
+	struct share_state share = {};
+	struct timespec t0, t1;
+
+	if (opts.share_pages)
+		clock_gettime(CLOCK_MONOTONIC, &t0);
 
 	vma = list_first_entry(vmas, struct vma_area, list);
 	rsti(t)->pages_img_id = pr->pages_img_id;
@@ -1388,7 +1395,7 @@ static int restore_priv_vma_content(struct pstree_item *t, struct page_read *pr)
 				va += nr * PAGE_SIZE;
 				i += nr;
 			} else {
-				int nr;
+				unsigned long nr;
 
 				/*
 				 * Try to read as many pages as possible at once.
@@ -1399,15 +1406,22 @@ static int restore_priv_vma_content(struct pstree_item *t, struct page_read *pr)
 				 * we have at most (vma->end - t_addr) bytes.
 				 */
 
-				nr = min_t(int, nr_pages - i, (vma->e->end - va) / PAGE_SIZE);
+				nr = min_t(unsigned long, nr_pages - i, (vma->e->end - va) / PAGE_SIZE);
 
 				set_bit(off, vma->page_bitmap);
-				ret = pr->read_pages(pr, va, nr, p, PR_ASYNC);
+				if (can_share_vma(t, vma)) {
+					unsigned int copied = share.overlaid + share.read;
+
+					ret = share_restore_pages(t, vma, pr, va, nr, p, &share);
+					nr_restored += share.overlaid + share.read - copied;
+				} else {
+					ret = pr->read_pages(pr, va, nr, p, PR_ASYNC);
+					nr_restored += nr;
+				}
 				if (ret < 0)
 					goto err_read;
 
 				va += nr * PAGE_SIZE;
-				nr_restored += nr;
 				i += nr;
 
 				bitmap_set(vma->page_bitmap, off + 1, nr - 1);
@@ -1470,6 +1484,26 @@ err_read:
 	pr_info("nr_dropped_pages:  %d\n", nr_dropped);
 	pr_info("nr_enqueued:       %d\n", nr_enqueued);
 	pr_info("nr_lazy:           %d\n", nr_lazy);
+	if (opts.share_pages) {
+		pr_info("nr_mapped:         %u\n", share.mapped);
+		pr_info("nr_overlaid:       %u\n", share.overlaid);
+		pr_info("nr_share_read:     %u\n", share.read);
+		if (share.punched)
+			pr_info("nr_share_punched:  %u\n", share.punched);
+		pr_info("nr_upper_mapped:   %u\n", share.upper_mapped);
+		pr_info("nr_upper_runs:     %u\n", share.upper_runs);
+		clock_gettime(CLOCK_MONOTONIC, &t1);
+		/*
+		 * One line at warning level, so it is there at -v2, without the
+		 * per-read lines that would weigh on what it times.
+		 */
+		pr_warn("share-pages: pid %d priv content %ld us: mapped %u, overlaid %u in runs "
+			"1:%u/%u 2-15:%u/%u 16-63:%u/%u 64+:%u/%u (runs/pages), upper mapped %u in %u runs, read %u\n",
+			vpid(t), (long)((t1.tv_sec - t0.tv_sec) * 1000000 + (t1.tv_nsec - t0.tv_nsec) / 1000),
+			share.mapped, share.overlaid, share.overlay_runs[0], share.overlay_pages[0],
+			share.overlay_runs[1], share.overlay_pages[1], share.overlay_runs[2], share.overlay_pages[2],
+			share.overlay_runs[3], share.overlay_pages[3], share.upper_mapped, share.upper_runs, share.read);
+	}
 
 	exit_code = 0;
 	goto out;
@@ -1527,6 +1561,8 @@ int prepare_mappings(struct pstree_item *t)
 	vmas = &rsti(t)->vmas;
 	if (vmas->nr == 0) /* Zombie */
 		goto out;
+
+	share_join_vmas(t, vmas);
 
 	/* Reserve a place for mapping private vma-s one by one */
 	addr = mmap(NULL, vmas->rst_priv_size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, 0, 0);
@@ -1710,28 +1746,50 @@ static int prepare_vma_ios(struct pstree_item *t, struct task_restore_args *ta)
 int prepare_vmas(struct pstree_item *t, struct task_restore_args *ta)
 {
 	struct vma_area *vma;
-	struct vm_area_list *vmas = &rsti(t)->vmas;
+	struct rst_info *ri = rsti(t);
+	unsigned int run = 0;
 
 	ta->vmas = (VmaEntry *)rst_mem_align_cpos(RM_PRIVATE);
-	ta->vmas_n = vmas->nr;
+	ta->vmas_n = 0;
 
-	list_for_each_entry(vma, &vmas->h, list) {
-		VmaEntry *vme;
-
-		vme = rst_mem_alloc(sizeof(*vme), RM_PRIVATE);
-		if (!vme)
-			return -1;
+	list_for_each_entry(vma, &ri->vmas.h, list) {
+		unsigned long pos = vma->e->start;
 
 		/*
-		 * Copy VMAs to private rst memory so that it's able to
-		 * walk them and m(un|re)map.
+		 * mremap cannot cross backing files. Split only the restorer's
+		 * copy, so it can use its normal overlap-safe remapping order.
 		 */
-		*vme = *vma->e;
+		do {
+			VmaEntry *vme = rst_mem_alloc(sizeof(*vme), RM_PRIVATE);
 
-		if (vma_area_is(vma, VMA_PREMMAPED))
-			vma_premmaped_start(vme) = vma->premmaped_addr;
+			if (!vme)
+				return -1;
+			*vme = *vma->e;
+			vme->start = pos;
+			if (vma_area_is(vma, VMA_PREMMAPED)) {
+				vma_premmaped_start(vme) = vma->premmaped_addr + (pos - vma->e->start);
+				if (run < ri->nr_share_runs && ri->share_runs[run].start < vme->end) {
+					const struct share_run *r = &ri->share_runs[run];
+
+					if (r->start < pos || r->end > vme->end)
+						return -1;
+					if (pos == r->start) {
+						vme->end = r->end;
+						run++;
+					} else {
+						vme->end = r->start;
+					}
+				}
+			}
+			pos = vme->end;
+			ta->vmas_n++;
+		} while (pos < vma->e->end);
 	}
 
+	if (run != ri->nr_share_runs || share_prepare_guard(t, ta))
+		return -1;
+	xfree(ri->share_runs);
+	ri->nr_share_runs = 0;
 	return prepare_vma_ios(t, ta);
 }
 

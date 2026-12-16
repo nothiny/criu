@@ -5,6 +5,7 @@
 #include <string.h>
 #include <linux/falloc.h>
 #include <sys/uio.h>
+#include <sys/stat.h>
 #include <limits.h>
 
 #include "types.h"
@@ -2523,6 +2524,17 @@ static int init_pagemaps(struct page_read *pr)
 			goto free_pagemaps;
 		if (validate_pages_image_layout(pe, &pages_offset))
 			goto free_pagemaps;
+	}
+
+	/* mmap can succeed beyond EOF. Fail before any task can touch a short image. */
+	if (opts.share_pages && pages_offset && !pr->streamed) {
+		struct stat st;
+
+		if (fstat(img_raw_fd(pr->pi), &st) || st.st_size < pages_offset) {
+			pr_err("share-pages: incomplete pages-%u.img (need %jd bytes)\n",
+			       pr->pages_img_id, (intmax_t)pages_offset);
+			goto free_pagemaps;
+		}
 	}
 
 	close_image(pr->pmi);
