@@ -1183,19 +1183,35 @@ int dump_namespaces(struct pstree_item *item, unsigned int ns_flags)
 
 static int write_id_map(pid_t pid, UidGidExtent **extents, int n, char *id_map)
 {
+	u32 low = UINT32_MAX;
 	char buf[PAGE_SIZE];
 	int off = 0, i;
 	int fd;
+
+	/* Preserve gaps and guest IDs. UID and GID ranges can have different origins. */
+	if (opts.userns_base != UINT32_MAX) {
+		for (i = 0; i < n; i++)
+			low = min(low, extents[i]->lower_first);
+	}
 
 	/*
 	 *  We can perform only a single write (that may contain multiple
 	 *  newline-delimited records) to a uid_map and a gid_map files.
 	 */
 	for (i = 0; i < n; i++) {
+		u32 lower = extents[i]->lower_first;
 		int len;
 
-		len = snprintf(buf + off, sizeof(buf) - off, "%u %u %u\n", extents[i]->first, extents[i]->lower_first,
-			       extents[i]->count);
+		if (opts.userns_base != UINT32_MAX) {
+			u64 rebased = (u64)opts.userns_base + (lower - low);
+
+			if (rebased + extents[i]->count > UINT32_MAX) {
+				pr_err("%s range does not fit at base %u\n", id_map, opts.userns_base);
+				return -1;
+			}
+			lower = rebased;
+		}
+		len = snprintf(buf + off, sizeof(buf) - off, "%u %u %u\n", extents[i]->first, lower, extents[i]->count);
 		if (len < 0) {
 			pr_perror("Unable to form the user/group mappings buffer");
 			return -1;

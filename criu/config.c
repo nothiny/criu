@@ -436,6 +436,7 @@ int init_opts(void)
 	opts.file_validation_method = FILE_VALIDATION_DEFAULT;
 	opts.image_io_mode = IMAGE_IO_DEFAULT;
 	opts.network_lock_method = NETWORK_LOCK_DEFAULT;
+	opts.userns_base = UINT32_MAX;
 	opts.ghost_fiemap = FIEMAP_DEFAULT;
 	opts.decompress_threads = 1;
 
@@ -557,6 +558,21 @@ static size_t parse_size(char *optarg)
 	else if (index(optarg, 'G'))
 		return (size_t)GIGA(atol(optarg));
 	return (size_t)atol(optarg);
+}
+
+static int parse_decimal(const char *value, unsigned long max, unsigned long *result)
+{
+	char *end;
+	unsigned long n;
+
+	if (!isdigit((unsigned char)*value))
+		return -1;
+	errno = 0;
+	n = strtoul(value, &end, 10);
+	if (errno == ERANGE || *end || n > max)
+		return -1;
+	*result = n;
+	return 0;
 }
 
 static int parse_size_strict(const char *value, size_t *size)
@@ -770,6 +786,7 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 		{ "compress-block", required_argument, 0, 1103 },
 		{ "decompress-threads", required_argument, 0, 1104 },
 		{ "plugin-option", required_argument, 0, 1105 },
+		{ "userns-base", required_argument, 0, 1113 },
 		{},
 	};
 
@@ -1163,6 +1180,14 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 			if (parse_image_io_mode(&opts, optarg))
 				return 2;
 			break;
+		case 1113: {
+			unsigned long base;
+
+			if (parse_decimal(optarg, UINT32_MAX - 1, &base))
+				goto bad_arg;
+			opts.userns_base = base;
+			break;
+		}
 		case 'V':
 			pr_msg("Version: %s\n", CRIU_VERSION);
 			if (strcmp(CRIU_GITID, "0"))

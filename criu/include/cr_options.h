@@ -206,6 +206,7 @@ struct cr_options {
 	bool lazy_pages;
 	char *work_dir;
 	int network_lock_method;
+	u32 userns_base; /* Lowest host ID on restore, UINT32_MAX to retain the dump mapping */
 	int skip_file_rwx_check;
 	int allow_uprobes;
 

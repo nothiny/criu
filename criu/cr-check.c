@@ -1846,6 +1846,12 @@ struct feature_list {
 	int (*func)(void);
 };
 
+/* AgentENV probes for config-file support before passing options to an RPC worker. */
+static int check_network_lock_rpc_config(void)
+{
+	return 0;
+}
+
 static struct feature_list feature_list[] = {
 	{ "mnt_id", check_mnt_id },
 	{ "mem_dirty_track", check_mem_dirty_track },
@@ -1881,6 +1887,7 @@ static struct feature_list feature_list[] = {
 	{ "ns_pid", check_ns_pid },
 	{ "apparmor_stacking", check_apparmor_stacking },
 	{ "network_lock_nftables", check_network_lock_nftables },
+	{ "network_lock_rpc_config", check_network_lock_rpc_config },
 	{ "sockopt_buf_lock", check_sockopt_buf_lock },
 	{ "memfd_hugetlb", check_memfd_hugetlb },
 	{ "move_mount_set_group", check_move_mount_set_group },

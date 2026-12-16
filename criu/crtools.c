@@ -411,6 +411,7 @@ usage:
 	       "                        based on MOVE_MOUNT_SET_GROUP kernel feature\n"
 	       "  --network-lock METHOD network locking/unlocking method; argument\n"
 	       "                        can be 'nftables' or 'iptables' (default).\n"
+	       "  --userns-base ID      restore user namespace UID and GID ranges starting at ID\n"
 	       "  --unprivileged        accept limitations when running as non-root\n"
 	       "  --allow-uprobes       allow dump/restore with uprobes vma\n"
 	       "\n"
