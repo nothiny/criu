@@ -42,8 +42,6 @@ def merge(work, top, keep, case):
     parent = out / "parent"
     parent.symlink_to(top)
     cmd = [CRIU, "merge-images", "-D", str(out), "-v4"]
-    if os.getuid():
-        cmd.append("--unprivileged")
     if keep:
         cmd.append("--keep-root")
     env = os.environ.copy()

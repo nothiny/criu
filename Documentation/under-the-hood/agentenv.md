@@ -100,7 +100,10 @@ sparse. Discarded pages must never bring back nonzero data from the parent.
 
 ## Flatten a chain
 
-Create a fresh output directory on the same filesystem as the newest dump.
+Merging works offline as an ordinary user with read and hard-link access to
+the source and write access to the destination. Process checkpoint and
+restore privileges are unnecessary for this file operation. Create a fresh
+output directory on the same filesystem as the newest dump.
 Its only initial entry should be `parent` pointing to that dump. For a chain
 `g2 -> g1 -> g0`, choose one of the following layouts.
 

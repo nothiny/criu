@@ -194,7 +194,8 @@ int main(int argc, char *argv[], char *envp[])
 		return cr_service_work(atoi(argv[optind + 1]));
 	}
 
-	if (check_caps())
+	/* Offline merging only reads and writes files with the caller's permissions. */
+	if (opts.mode != CR_MERGE_IMAGES && check_caps())
 		return 1;
 
 	if (opts.imgs_dir == NULL)
@@ -263,7 +264,7 @@ int main(int argc, char *argv[], char *envp[])
 	if (log_init(opts.output))
 		return 1;
 
-	if (kerndat_init()) {
+	if (opts.mode != CR_MERGE_IMAGES && kerndat_init()) {
 		pr_err("Could not initialize kernel features detection.\n");
 		return 1;
 	}
