@@ -1,5 +1,6 @@
 #include <linux/magic.h>
 #include <sys/mman.h>
+#include <sys/statvfs.h>
 #include <sys/vfs.h>
 
 #include "cr_options.h"
@@ -85,6 +86,17 @@ static bool on_fuse(struct page_read *pr)
 	return !pr->pi || fstatfs(img_raw_fd(pr->pi), &st) || st.f_type == FUSE_SUPER_MAGIC;
 }
 
+static bool can_map_image(struct vma_area *vma, struct page_read *src)
+{
+	struct statvfs st;
+
+	if (src->pe->blocks || src->pi_off % PAGE_SIZE)
+		return false;
+	/* Executable mappings on noexec mounts must use the normal anonymous path. */
+	return !(vma->e->prot & PROT_EXEC) ||
+	       (!fstatvfs(img_raw_fd(src->pi), &st) && !(st.f_flag & ST_NOEXEC));
+}
+
 static int map_image(struct vma_area *vma, struct page_read *src, void *p, unsigned long len)
 {
 	int flags = MAP_PRIVATE | MAP_FIXED | (vma->e->flags & MAP_NORESERVE);
@@ -117,7 +129,7 @@ static int map_base(struct vma_area *vma, struct page_read *pr, unsigned long va
 		return 0;
 	}
 	s->scan_to = root->pe->vaddr + pagemap_len(root->pe);
-	if (!pagemap_present(root->pe) || root->pe->blocks || root->pi_off % PAGE_SIZE)
+	if (!pagemap_present(root->pe) || !can_map_image(vma, root))
 		return 0;
 
 	if (va >= s->top_end) {
@@ -190,7 +202,7 @@ int share_restore_pages(struct pstree_item *t, struct vma_area *vma, struct page
 		}
 		len = n * PAGE_SIZE;
 		base = va < s->base_end;
-		raw = !src->pe->blocks && !(src->pi_off % PAGE_SIZE);
+		raw = can_map_image(vma, src);
 		upper = base && src != s->root && opts.share_upper_map && raw && !s->lazy &&
 			n >= SHARE_MIN_PAGES && n >= opts.share_upper_map_min &&
 			s->upper_runs < SHARE_MAX_UPPER && !on_fuse(src);
@@ -223,7 +235,7 @@ int share_restore_pages(struct pstree_item *t, struct vma_area *vma, struct page
 			if (page_read_queue_extent(pr, src, n, p))
 				return -1;
 			if (base) {
-				int bucket = n == 1 ? 0 : n < 16 ? 1 : n < 64 ? 2 : 3;
+				int bucket = (n > 1) + (n >= 16) + (n >= 64);
 
 				s->overlaid += n;
 				s->overlay_runs[bucket]++;

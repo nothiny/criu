@@ -19,7 +19,7 @@
  * could expose unrelated bytes or fault beyond EOF. Refuse these requests
  * on image-backed intervals so callers can fall back to new allocations.
  */
-#define SHARE_GUARD_MAX 360
+#define SHARE_GUARD_MAX	 360
 #define SHARE_GUARD_MARK 0x41454e56 /* AENV */
 #ifndef MADV_DONTNEED_LOCKED
 #define MADV_DONTNEED_LOCKED 24
@@ -31,16 +31,16 @@
 static const struct sock_filter guard_header[] = {
 	BPF_STMT(BPF_JMP | BPF_JA, 0),
 	BPF_STMT(BPF_LD | BPF_IMM, SHARE_GUARD_MARK),
-	LOAD_FIELD(arch),
-	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0),
-	ALLOW_CALL,
 	LOAD_FIELD(nr),
-	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_mremap, 6, 0),
-	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_madvise, 1, 0),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_madvise, 2, 0),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_mremap, 5, 0),
 	ALLOW_CALL,
 	LOAD_FIELD(args[2]),
 	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, MADV_DONTNEED, 2, 0),
 	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, MADV_DONTNEED_LOCKED, 1, 0),
+	ALLOW_CALL,
+	LOAD_FIELD(arch),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0),
 	ALLOW_CALL,
 	/* M[0:1] = addr, M[2:3] = addr + len (high word first). */
 	LOAD_HIGH(args[0]),
@@ -66,6 +66,50 @@ static const struct sock_filter guard_header[] = {
 	BPF_STMT(BPF_ALU | BPF_ADD | BPF_K, 1),
 	BPF_STMT(BPF_ST, 2),
 };
+
+/*
+ * The 4.1.1 AgentENV guard only handled madvise. Its range checks and
+ * final ALLOW were identical. Recognize the whole program on live upgrades
+ * so its old address ranges do not survive a new snapshot.
+ */
+static const struct sock_filter guard_header_411[] = {
+	BPF_STMT(BPF_JMP | BPF_JA, 0),
+	BPF_STMT(BPF_LD | BPF_IMM, SHARE_GUARD_MARK),
+	LOAD_FIELD(nr),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_madvise, 1, 0),
+	ALLOW_CALL,
+	LOAD_FIELD(arch),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0),
+	ALLOW_CALL,
+	LOAD_FIELD(args[2]),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, MADV_DONTNEED, 2, 0),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, MADV_DONTNEED_LOCKED, 1, 0),
+	ALLOW_CALL,
+	LOAD_HIGH(args[0]),
+	BPF_STMT(BPF_ST, 0),
+	LOAD_FIELD(args[0]),
+	BPF_STMT(BPF_ST, 1),
+	LOAD_HIGH(args[1]),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 4, 0),
+	BPF_STMT(BPF_LD | BPF_IMM, 0xffffffff),
+	BPF_STMT(BPF_ST, 2),
+	BPF_STMT(BPF_ST, 3),
+	BPF_STMT(BPF_JMP | BPF_JA, 13),
+	LOAD_FIELD(args[1]),
+	BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 0, 0, 1),
+	ALLOW_CALL,
+	BPF_STMT(BPF_MISC | BPF_TAX, 0),
+	BPF_STMT(BPF_LD | BPF_MEM, 1),
+	BPF_STMT(BPF_ALU | BPF_ADD | BPF_X, 0),
+	BPF_STMT(BPF_ST, 3),
+	BPF_JUMP(BPF_JMP | BPF_JGE | BPF_X, 0, 3, 0),
+	BPF_STMT(BPF_LD | BPF_MEM, 0),
+	BPF_STMT(BPF_ALU | BPF_ADD | BPF_K, 1),
+	BPF_STMT(BPF_JMP | BPF_JA, 1),
+	BPF_STMT(BPF_LD | BPF_MEM, 0),
+	BPF_STMT(BPF_ST, 2),
+};
+
 static const struct sock_filter guard_allow = ALLOW_CALL;
 
 /* Refuse if addr < end && addr + len > start. */
@@ -172,6 +216,8 @@ int share_prepare_guard(struct pstree_item *t, struct task_restore_args *ta)
 	*f = guard_allow;
 	ta->share_guard.len = len;
 	pr_info("share-pages: guarding %d ranges against MADV_DONTNEED and mremap\n", nr);
+#else
+	ta->share_guard.len = 0;
 #endif
 	return 0;
 }
@@ -183,12 +229,19 @@ int share_prepare_guard(struct pstree_item *t, struct task_restore_args *ta)
 bool share_is_guard(const struct sock_filter *f, unsigned int len)
 {
 #ifdef CONFIG_X86_64
-	unsigned int head = ARRAY_SIZE(guard_header);
+	unsigned int head;
 	unsigned long prev = 0;
+
+	if (len > ARRAY_SIZE(guard_header) && !memcmp(f, guard_header, sizeof(guard_header)))
+		head = ARRAY_SIZE(guard_header);
+	else if (len > ARRAY_SIZE(guard_header_411) && !memcmp(f, guard_header_411, sizeof(guard_header_411)))
+		head = ARRAY_SIZE(guard_header_411);
+	else
+		return false;
 
 	if (len <= head + 1 || (len - head - 1) % GUARD_RANGE_LEN ||
 	    (len - head - 1) / GUARD_RANGE_LEN > SHARE_GUARD_MAX ||
-	    memcmp(f, guard_header, sizeof(guard_header)) || memcmp(&f[len - 1], &guard_allow, sizeof(guard_allow)))
+	    memcmp(&f[len - 1], &guard_allow, sizeof(guard_allow)))
 		return false;
 
 	for (f += head, len -= head; len > 1; f += GUARD_RANGE_LEN, len -= GUARD_RANGE_LEN) {

@@ -180,7 +180,7 @@ out:
  * publish its replacement only while a successful snapshot is still held.
  */
 #define SHARE_ID_FILE "share-id"
-#define SHARE_ID_LEN 128
+#define SHARE_ID_LEN  128
 
 static int read_share_id(int dfd, char *id)
 {

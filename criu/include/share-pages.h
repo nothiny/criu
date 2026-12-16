@@ -1,9 +1,10 @@
 #ifndef __CR_SHARE_PAGES_H__
 #define __CR_SHARE_PAGES_H__
 
-#include "pagemap.h"
-
 #include <sys/stat.h>
+
+#include "int.h"
+#include "pagemap.h"
 
 struct pstree_item;
 struct task_restore_args;
