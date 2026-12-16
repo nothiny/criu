@@ -111,6 +111,18 @@ struct shmem_sysv_att {
 /* This is the "pid that will restore shmem" value for sysv */
 #define SYSVIPC_SHMEM_PID (-1)
 
+bool shmem_needs_asyncd(void)
+{
+	int i;
+
+	if (has_memfd_inodes())
+		return true;
+	for (i = 0; i < SHMEM_HASH_SIZE; i++)
+		if (!hlist_empty(&shmems_hash[i]))
+			return true;
+	return false;
+}
+
 static inline struct hlist_head *shmem_chain(unsigned long shmid)
 {
 	return &shmems_hash[shmid % SHMEM_HASH_SIZE];

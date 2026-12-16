@@ -8,6 +8,7 @@
 
 struct vma_area;
 
+extern bool shmem_needs_asyncd(void);
 extern int collect_shmem(int pid, struct vma_area *vma);
 extern int collect_sysv_shmem(unsigned long shmid, unsigned long size);
 extern int cr_dump_shmem(void);

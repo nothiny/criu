@@ -251,6 +251,11 @@ static struct collect_image_info memfd_inode_cinfo = {
 	.flags = COLLECT_SHARED | COLLECT_NOFREE,
 };
 
+bool has_memfd_inodes(void)
+{
+	return !list_empty(&memfd_inodes);
+}
+
 int prepare_memfd_inodes(void)
 {
 	return collect_image(&memfd_inode_cinfo);

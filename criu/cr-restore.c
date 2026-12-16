@@ -1702,8 +1702,12 @@ static int __restore_task_with_children(void *_arg)
 			goto err;
 		fini_restore_mntns();
 
-		/* streamer serves each image once, one at a time; asyncd reads in parallel. */
-		if (!opts.stream && start_asyncd())
+		/*
+		 * A shared restore with no memfd or shmem content needs no
+		 * workers. Avoid consuming PIDs in the restored namespace.
+		 * Streamers always restore each image inline.
+		 */
+		if (!opts.stream && (!opts.share_pages || shmem_needs_asyncd()) && start_asyncd())
 			goto err;
 
 		__restore_switch_stage(CR_STATE_PRE_RESTORER);
