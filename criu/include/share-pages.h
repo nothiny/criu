@@ -17,11 +17,13 @@ struct share_dump {
 	struct page_read *parent;
 	struct stat last_st;
 	int last_fd;
+	unsigned long fill_bytes;
 };
 
 int share_dump_open(struct share_dump *d, struct pstree_item *item);
 void share_dump_close(struct share_dump *d);
 bool share_parent_has(struct share_dump *d, unsigned long va);
+unsigned int share_gap_type(struct share_dump *d, unsigned long va, unsigned long end);
 int generate_share_iovs(struct share_dump *d, int fd, struct vma_area *vma, struct page_pipe *pp, u64 *va,
 			bool trusted);
 int share_stamp_load(void);

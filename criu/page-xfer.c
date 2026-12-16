@@ -988,8 +988,9 @@ static int get_hole_flags(struct page_pipe *pp, int n)
 
 	if (hole_flags == PP_HOLE_PARENT)
 		return PE_PARENT;
-	else
-		BUG();
+	if (hole_flags == PP_HOLE_ZERO)
+		return PE_PRESENT;
+	BUG();
 
 	return -1;
 }
@@ -1009,6 +1010,17 @@ static int dump_holes(struct page_xfer *xfer, struct page_pipe *pp, unsigned int
 		ret = page_xfer_dump_hole(xfer, &hole, hole_flags);
 		if (ret)
 			return ret;
+		if (hole_flags == PE_PRESENT) {
+			int fd = img_raw_fd(xfer->pi);
+			off_t end;
+
+			/* No bytes in the pipe. Extend the local raw image with a sparse range. */
+			end = lseek(fd, hole.iov_len, SEEK_CUR);
+			if (end < 0 || ftruncate(fd, end) || account_pages_image_bytes(xfer, hole.iov_len)) {
+				pr_perror("Can't extend sparse pages image");
+				return -1;
+			}
+		}
 	}
 
 	return 0;

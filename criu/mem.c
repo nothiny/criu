@@ -228,6 +228,7 @@ static int generate_iovs(struct pstree_item *item, struct vma_area *vma, struct 
 {
 	unsigned long nr_scanned;
 	unsigned long pages[3] = {};
+	unsigned long last_end = 0;
 	unsigned long vaddr;
 	bool dump_all_pages;
 	bool self_contained;
@@ -264,6 +265,24 @@ static int generate_iovs(struct pstree_item *item, struct vma_area *vma, struct 
 		if (!dump_all_pages && page_info.next != vaddr) {
 			vaddr = page_info.next - PAGE_SIZE;
 			continue;
+		}
+
+		/*
+		 * Delay bridging until a second data page bounds this gap. Both
+		 * pagemap scan modes can then advance monotonically, even if the
+		 * kernel returned a long zero range one page at a time.
+		 */
+		if (share->fill_bytes && vma_area_is(vma, VMA_ANON_PRIVATE) && !self_contained && !dump_all_pages) {
+			if (last_end && last_end < vaddr && vaddr - last_end <= share->fill_bytes) {
+				unsigned int flags = share_gap_type(share, last_end, vaddr);
+
+				for (; flags && last_end < vaddr; last_end += PAGE_SIZE) {
+					if (page_pipe_add_hole(pp, last_end, flags))
+						return -1;
+					pages[flags == PP_HOLE_PARENT ? 0 : 2]++;
+				}
+			}
+			last_end = vaddr + PAGE_SIZE;
 		}
 
 		if (vma_entry_can_be_lazy(vma->e) && !is_stack(item, vaddr))
@@ -620,11 +639,23 @@ static int __parasite_dump_pages_seized(struct pstree_item *item, struct parasit
 			xfer.parent = NULL + 1;
 	}
 
-	if (xfer.parent && opts.share_images_root) {
+	/*
+	 * Sparse extents require seekable raw output. Do not fill across
+	 * MADV_GUARD_INSTALL entries, which follow the ordinary VMAs.
+	 */
+	if (opts.share_fill_holes && !opts.compress_mode && !opts.use_page_server && !opts.stream &&
+	    !opts.lazy_pages && !opts.auto_dedup && opts.image_io_mode != IMAGE_IO_DIRECT &&
+	    (opts.share_fill_holes_parent || (opts.share_images_root && !opts.img_parent)) &&
+	    !list_empty(&vma_area_list->h) &&
+	    !vma_area_is(list_entry(vma_area_list->h.prev, struct vma_area, list), VMA_AREA_GUARD))
+		share.fill_bytes = opts.share_fill_holes * PAGE_SIZE;
+
+	if (xfer.parent && (opts.share_images_root || share.fill_bytes)) {
 		ret = share_dump_open(&share, item);
 		if (ret)
 			goto out_xfer;
-	} else if (xfer.parent) {
+	}
+	if (xfer.parent && !opts.share_images_root) {
 		possible_pid_reuse = detect_pid_reuse(item, mdc->stat, mdc->parent_ie);
 		if (possible_pid_reuse == -1)
 			goto out_xfer;

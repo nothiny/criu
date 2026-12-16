@@ -418,6 +418,8 @@ usage:
 	       "  --network-lock METHOD network locking/unlocking method; argument\n"
 	       "                        can be 'nftables' or 'iptables' (default).\n"
 	       "  --share-images-root DIR  re-dump private page images below DIR as anonymous memory\n"
+	       "  --share-fill-holes N  bridge anonymous zero gaps up to N pages (default 8, 0 disables)\n"
+	       "  --share-fill-holes-parent  also bridge verified zero gaps in incremental images\n"
 	       "  --share-stamp FILE    track the checkpoint and tasks for incremental dumps\n"
 	       "  --share-pages         map long runs of private anonymous memory from immutable images\n"
 	       "  --share-pages-guard   refuse discard and remap of image-backed ranges (x86-64)\n"

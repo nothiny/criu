@@ -190,6 +190,8 @@ struct cr_options {
 	int share_lazy_root_map;
 	int share_upper_map;
 	int share_madv_random;
+	int share_fill_holes_parent;
+	unsigned long share_fill_holes;
 	unsigned long share_pages_min_vma;
 	unsigned long share_upper_map_min;
 	char *share_images_root;

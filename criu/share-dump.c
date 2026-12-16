@@ -1,8 +1,10 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/random.h>
+#include <sys/vfs.h>
 #include <unistd.h>
 
 #include "compression.h"
@@ -61,6 +63,40 @@ static struct page_read *share_parent_page(struct share_dump *d, unsigned long v
 bool share_parent_has(struct share_dump *d, unsigned long va)
 {
 	return share_parent_page(d, va) != NULL;
+}
+
+/*
+ * The live gap is zero. Inherit it only if the underlying parent payload
+ * is provably sparse, even when a newer level points at an older image.
+ * Leave a gap unmapped if the parent may contain data (e.g. after discard).
+ */
+unsigned int share_gap_type(struct share_dump *d, unsigned long va, unsigned long end)
+{
+	if (!d->parent)
+		return PP_HOLE_ZERO;
+	while (va < end) {
+		unsigned long nr = (end - va) / PAGE_SIZE;
+		struct page_read *src;
+		struct statfs fs;
+		struct stat st;
+		off_t data, to;
+		int fd;
+
+		if (d->parent->seek_pagemap(d->parent, va) <= 0)
+			return PP_HOLE_ZERO;
+		src = page_read_source(d->parent, va, &nr);
+		if (!src || src->pe->blocks)
+			return 0;
+		fd = img_raw_fd(src->pi);
+		to = src->pi_off + nr * PAGE_SIZE;
+		if (fstatfs(fd, &fs) || fs.f_type == FUSE_SUPER_MAGIC || fstat(fd, &st) || st.st_size < to)
+			return 0;
+		data = lseek(fd, src->pi_off, SEEK_DATA);
+		if (data < 0 ? errno != ENXIO : data < to)
+			return 0;
+		va += nr * PAGE_SIZE;
+	}
+	return PP_HOLE_PARENT;
 }
 
 /*

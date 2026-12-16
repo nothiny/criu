@@ -440,6 +440,7 @@ int init_opts(void)
 	opts.share_root_map = true;
 	opts.share_lazy_root_map = true;
 	opts.share_upper_map_min = 64;
+	opts.share_fill_holes = 8;
 	opts.ghost_fiemap = FIEMAP_DEFAULT;
 	opts.decompress_threads = 1;
 
@@ -797,6 +798,8 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 		BOOL_OPT("share-lazy-root-map", &opts.share_lazy_root_map),
 		BOOL_OPT("share-upper-map", &opts.share_upper_map),
 		BOOL_OPT("share-madv-random", &opts.share_madv_random),
+		BOOL_OPT("share-fill-holes-parent", &opts.share_fill_holes_parent),
+		{ "share-fill-holes", required_argument, 0, 1130 },
 		{ "share-images-root", required_argument, 0, 1110 },
 		{ "share-stamp", required_argument, 0, 1112 },
 		{ "share-pages-min-vma", required_argument, 0, 1111 },
@@ -1202,6 +1205,10 @@ int parse_options(int argc, char **argv, bool *usage_error, bool *has_exec_cmd, 
 			break;
 		case 1111:
 			if (parse_decimal(optarg, ULONG_MAX / PAGE_SIZE, &opts.share_pages_min_vma))
+				goto bad_arg;
+			break;
+		case 1130:
+			if (parse_decimal(optarg, ULONG_MAX / PAGE_SIZE, &opts.share_fill_holes))
 				goto bad_arg;
 			break;
 		case 1131:
