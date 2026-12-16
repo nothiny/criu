@@ -25,6 +25,8 @@ chmod 1777 "$box/tmp"
 cp "$(command -v busybox)" "$box/busybox"
 cp "$1" "$box/loop"
 mount --bind "$box" "$box"
+# Expand the positional argument in the child mount namespace.
+# shellcheck disable=SC2016
 unshare --user --mount --map-users=0:100000:65536 --map-groups=0:100000:65536 \
 	--setuid 0 --setgid 0 --pid --fork setsid sh -ec '
 	mount --bind "$1" "$1"
