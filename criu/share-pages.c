@@ -46,6 +46,8 @@ void share_join_vmas(struct pstree_item *t, struct vm_area_list *vmas)
 
 		if (!a || a->end != b->start || prev->pvma || vma->pvma ||
 		    !vma_area_is(vma, VMA_AREA_REGULAR | VMA_ANON_PRIVATE) || a->status != b->status ||
+		    (a->status & (VMA_AREA_AIORING | VMA_AREA_SHSTK | VMA_AREA_VDSO | VMA_EXT_PLUGIN |
+				  VMA_AREA_NOT_ACCOUNTABLE | VMA_AREA_UPROBES)) ||
 		    a->prot != b->prot || a->flags != b->flags || a->has_madv != b->has_madv ||
 		    a->madv != b->madv || a->has_fdflags || b->has_fdflags ||
 		    (a->flags & (MAP_GROWSDOWN | MAP_HUGETLB))) {
@@ -124,10 +126,11 @@ static int map_base(struct vma_area *vma, struct page_read *pr, unsigned long va
 	int i;
 
 	if (root->seek_pagemap(root, va) <= 0) {
-		s->scan_to = root->pe && root->pe->vaddr > va ? root->pe->vaddr : vma->e->end;
+		s->scan_to = root->pe && root->pe->vaddr > va ?
+			min_t(unsigned long, root->pe->vaddr, vma->e->end) : vma->e->end;
 		return 0;
 	}
-	s->scan_to = root->pe->vaddr + pagemap_len(root->pe);
+	s->scan_to = min_t(unsigned long, root->pe->vaddr + pagemap_len(root->pe), vma->e->end);
 	if (!pagemap_present(root->pe) || !can_map_image(vma, root))
 		return 0;
 
